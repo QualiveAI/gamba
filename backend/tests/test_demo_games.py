@@ -100,8 +100,12 @@ async def test_crash_session_flow():
         else:
             assert res["m"] == s["crash_point"]
             assert await _ledger_sum(conn, u["id"]) == 10000 - 100
-        with pytest.raises(ValueError):
-            await cash_crash(conn, u, s["session_id"])  # раунд уже закрыт
+        # Повторный кэшаут идемпотентен: та же выплата, леджер не двигается.
+        again = await cash_crash(conn, u, s["session_id"])
+        assert again == res
+        assert await _ledger_sum(conn, u["id"]) == (
+            10000 - 100 + res["payout"] if res["win"] else 10000 - 100
+        )
 
 
 @pytest.mark.asyncio
