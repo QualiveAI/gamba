@@ -39,9 +39,7 @@ def _treasury(monkeypatch):
     monkeypatch.setattr(settings, "payments_mode", "live")
     monkeypatch.setattr(settings, "treasury_asset", "USDT")
     monkeypatch.setattr(settings, "treasury_network", "tron")
-    monkeypatch.setattr(
-        settings, "treasury_address", "TXExampleTreasuryAddressForTests0001"
-    )
+    monkeypatch.setattr(settings, "treasury_address", "TXExampleTreasuryAddressForTests0001")
 
 
 def test_crypto_quote_uses_treasury_and_unique_tail():
@@ -88,6 +86,7 @@ async def test_scan_credits_and_is_idempotent(monkeypatch):
         )
     assert intent.status == "pending"
     txid = "9f3a" + "0" * 60
+
     async def fake_transfers(address, timeout=None):
         return [{"txid": txid, "value_atoms": int(intent.provider_amount_atomic)}]
 
@@ -102,9 +101,7 @@ async def test_scan_credits_and_is_idempotent(monkeypatch):
         ).fetchone()
         assert row["status"] == "succeeded"
         balance = await (
-            await conn.execute(
-                "SELECT balance_units FROM users WHERE id = %s", (user["id"],)
-            )
+            await conn.execute("SELECT balance_units FROM users WHERE id = %s", (user["id"],))
         ).fetchone()
         assert int(balance["balance_units"]) == 1000
     # Повторный проход: тот же txid не начисляет второй раз.
@@ -133,6 +130,7 @@ async def test_scan_ignores_wrong_amount(monkeypatch):
             quote_id=quote.id,
             idempotency_key=f"test-onchain-{int(quote.id, 16)}",
         )
+
     # Платёж другой суммой (не хвост котировки) не зачисляется.
     async def fake_transfers(address, timeout=None):
         return [{"txid": "a" * 64, "value_atoms": 123456789}]

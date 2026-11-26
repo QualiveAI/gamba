@@ -114,7 +114,8 @@ async def scan_onchain_deposits() -> int:
                     by_amount.pop(evidence.amount_atomic, None)
         except PaymentError as exc:
             # Повторный txid или интент уже закрыт — это не ошибка сканера.
-            logger.info("onchain scan пропустил платёж (%s)", exc.code if hasattr(exc, "code") else type(exc).__name__)
+            code = getattr(exc, "code", None) or type(exc).__name__
+            logger.info("onchain scan пропустил платёж (%s)", code)
             continue
     return credited
 
