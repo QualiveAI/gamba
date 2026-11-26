@@ -263,8 +263,10 @@ PGDG и вызывают бинарники по пути `/usr/lib/postgresql/1
 - **Статика переехала с Vercel на Cloudflare Pages.** `*.vercel.app` и `*.onrender.com`
   из части сетей (в частности из РФ) недоступны на уровне TLS. Cloudflare открыт, и лимиты
   Pages (20 000 файлов на деплой) укладываются в наш `dist/` на 196 файлов.
-- **Старый Vercel-проект можно удалить.** `vercel.json` в репозитории остался как запасной
-  вариант; Mini App обслуживается Pages-проектом, а не Vercel.
+- **Vercel — резервная статика, не основной путь.** Проект
+  `shakinartems-projects/windrop` обслуживает `landing/` и `frontend/` по
+  `vercel.json` (rewrites, без API). Mini App с API — только Pages-проект.
+  Детали и ловушка `cleanUrls` + `.html`: `docs/VERCEL_DEPLOY.md`.
 
 ## Перенос с бесплатного стека на постоянный
 

@@ -43,26 +43,22 @@
       ]
     }
   ],
-  "routes": [
+  "rewrites": [
     {
-      "src": "/",
-      "dest": "/landing/index.html"
+      "source": "/app",
+      "destination": "/frontend/index"
     },
     {
-      "src": "/app",
-      "dest": "/frontend/index.html"
+      "source": "/app/:path*",
+      "destination": "/frontend/:path*"
     },
     {
-      "src": "/app/",
-      "dest": "/frontend/index.html"
+      "source": "/",
+      "destination": "/landing/index"
     },
     {
-      "src": "/app/(.*)",
-      "dest": "/frontend/$1"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/landing/$1"
+      "source": "/:path*",
+      "destination": "/landing/:path*"
     }
   ]
 }
