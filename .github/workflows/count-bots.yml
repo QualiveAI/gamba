@@ -1,0 +1,83 @@
+name: Revoke bots and queue recreate messages (one-off, remove after use)
+
+# Одноразовая операция по прямому указанию владельца (2026-11-29):
+# 1) отозвать три активных managed-бота (эквивалент revoke_managed без Fernet:
+#    status/health=revoked, token NULL, credential_version+1, webhook hash инвалидирован);
+# 2) истечь их pending intents;
+# 3) вставить свежие opt-in intents (24 h) для всех четырёх владельцев;
+# 4) поставить в bot_outbox главного бота (9182038651) сообщение с шаблоном
+#    managed_opt_in — официальный Telegram-flow «Criar meu bot pessoal».
+# Баланс, ledger и gift cards не затрагиваются. Секреты в лог не печатаются.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-revoke-bots
+  cancel-in-progress: false
+
+jobs:
+  revoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Revoke and queue messages
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_PROD }}
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "DATABASE_URL_PROD не задан"; exit 1; }
+          psql --version
+          psql --dbname="$DATABASE_URL" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+
+          UPDATE bot_registry SET
+            status = 'revoked', token_encrypted = NULL, token_fingerprint = NULL,
+            credential_version = credential_version + 1,
+            webhook_secret_hash = 'revoked-by-operator-20261129',
+            pending_intent_id = NULL,
+            health_status = 'revoked', updated_at = now()
+          WHERE kind = 'managed' AND status = 'active'
+            AND owner_telegram_id IN (1076678951, 854773111, 774817842);
+
+          UPDATE bot_managed_intents SET status = 'expired'
+          WHERE owner_telegram_id IN (1076678951, 854773111, 774817842, 5027592714)
+            AND status = 'pending';
+
+          INSERT INTO bot_managed_intents
+            (request_id, owner_user_id, owner_telegram_id, bot_id, expires_at)
+          SELECT (2147483646 * random() + 1)::int, u.id, u.telegram_id, NULL,
+                 now() + interval '24 hours'
+          FROM users u
+          WHERE u.telegram_id IN (1076678951, 854773111, 774817842, 5027592714)
+            AND u.is_guest = FALSE;
+
+          INSERT INTO bot_outbox (kind, user_id, bot_id, payload, dedupe_key)
+          SELECT 'bot_message', u.id, 9182038651,
+                 jsonb_build_object(
+                   'template', 'managed_opt_in',
+                   'credential_version',
+                     (SELECT credential_version FROM bot_registry WHERE bot_id = 9182038651)
+                 ),
+                 'ops-recreate-20261129:' || u.telegram_id
+          FROM users u
+          WHERE u.telegram_id IN (1076678951, 854773111, 774817842, 5027592714)
+            AND u.is_guest = FALSE
+          ON CONFLICT (dedupe_key) DO NOTHING;
+
+          COMMIT;
+
+          SELECT bot_id, username, status, health_status, credential_version
+          FROM bot_registry WHERE kind = 'managed' ORDER BY owner_telegram_id;
+
+          SELECT owner_telegram_id, request_id, status, expires_at
+          FROM bot_managed_intents
+          WHERE owner_telegram_id IN (1076678951, 854773111, 774817842, 5027592714)
+            AND status = 'pending';
+
+          SELECT id, user_id, bot_id, payload, dedupe_key, status, attempts
+          FROM bot_outbox WHERE dedupe_key LIKE 'ops-recreate-20261129:%';
+          SQL
