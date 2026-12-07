@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 
 from app.api.admin import router as admin_router
+from app.api.admin_users import router as admin_users_router
 from app.api.admin_ops import router as admin_ops_router
 from app.api.admin_withdrawals import router as admin_withdrawals_router
 from app.api.auth import router as auth_router
@@ -102,6 +103,7 @@ app.include_router(predictor_router)
 app.include_router(media_router)
 app.include_router(wallet_router)
 app.include_router(admin_router)
+app.include_router(admin_users_router)
 app.include_router(case_builder_router)
 app.include_router(admin_ops_router)
 app.include_router(admin_withdrawals_router)

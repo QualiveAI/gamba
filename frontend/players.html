@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Windrop — игроки</title>
+  <style>
+    :root { color-scheme: dark; --bg:#11131a; --card:#191c26; --line:#2a2e3c; --text:#e8ebf2; --mute:#8d94a6; --acc:#6c8cff; --gold:#f5c451; --copper:#d0834a; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+    header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
+    h1 { margin:0; font-size:18px; font-weight:600; }
+    main { padding:20px; max-width:1200px; margin:0 auto; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:18px; }
+    .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+    .stat b { display:block; font-size:20px; }
+    .stat span { color:var(--mute); font-size:12px; }
+    form.filters { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+    input, select, button { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+    input[type=search] { min-width:260px; flex:1 1 260px; }
+    button { cursor:pointer; }
+    button:disabled { opacity:.5; cursor:default; }
+    table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+    th, td { padding:9px 10px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+    th { color:var(--mute); font-weight:500; font-size:12px; text-transform:uppercase; }
+    tbody tr:last-child td { border-bottom:none; }
+    td.num { text-align:right; font-variant-numeric:tabular-nums; }
+    .gold { color:var(--gold); } .copper { color:var(--copper); }
+    .pill { display:inline-block; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; color:var(--mute); }
+    .note { color:var(--mute); font-size:12px; margin:10px 0 0; }
+    .error { color:#ff7b7b; }
+    .empty { text-align:center; color:var(--mute); padding:24px; }
+    @media (max-width:760px) { .hide-sm { display:none; } main { padding:12px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Игроки</h1>
+    <span class="pill" id="whoami">проверка доступа…</span>
+    <a href="admin.html" style="color:var(--mute); margin-left:auto;">остальная админка</a>
+  </header>
+  <main>
+    <section class="stats" id="stats" hidden>
+      <div class="stat"><b id="s-users">—</b><span>игроков всего</span></div>
+      <div class="stat"><b id="s-new">—</b><span>новых за 24 ч</span></div>
+      <div class="stat"><b class="gold" id="s-gold">—</b><span>золото в кошельках</span></div>
+      <div class="stat"><b class="copper" id="s-copper">—</b><span>медь в кошельках</span></div>
+      <div class="stat"><b id="s-staked">—</b><span>ставок за 24 ч (золото)</span></div>
+    </section>
+
+    <form class="filters" id="filters">
+      <input type="search" id="q" placeholder="username, Roblox-ник, Telegram ID или ID" autocomplete="off" maxlength="64" />
+      <select id="segment">
+        <option value="">все сегменты</option>
+        <option value="new">new</option>
+        <option value="active">active</option>
+        <option value="veteran">veteran</option>
+      </select>
+      <button type="submit">Найти</button>
+      <button type="button" id="reset">Сбросить</button>
+    </form>
+
+    <p class="error" id="error" role="alert" hidden></p>
+    <table>
+      <thead><tr>
+        <th>ID</th><th>Игрок</th><th>Telegram</th><th class="hide-sm">Roblox</th>
+        <th>Золото</th><th>Медь</th><th class="hide-sm">Сегмент</th><th class="hide-sm">Депозит</th><th>Регистрация</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="note" id="pager"></p>
+    <p class="note">Показаны только реальные Telegram-игроки. Балансы и дата первого депозита — из БД, ставки — сумма списаний за кейсы и Mines за сутки.</p>
+  </main>
+  <script src="js/api-config.js?v=5"></script>
+  <script src="js/players.js"></script>
+</body>
+</html>

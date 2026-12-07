@@ -17,7 +17,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(root, 'dist');
 
 // Файлы верхнего уровня: страницы и стили.
-const FILES = ['index.html', 'styles.css', 'admin.html', 'admin.js'];
+const FILES = ['index.html', 'styles.css', 'admin.html', 'admin.js', 'players.html'];
 // Каталоги, которые нужны целиком.
 const DIRS = ['js', 'admin', 'assets/demo'];
 // Отдельные ассеты, на которые ссылается разметка.
