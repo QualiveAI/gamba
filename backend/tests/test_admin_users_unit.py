@@ -92,13 +92,20 @@ def test_users_summary_aggregates_balances(admin_client):
     conn = FakeConn(
         [
             {"users": 3, "joined_24h": 1, "gold": 900, "copper": 40},
-            {"staked": 600},
+            {"staked": 600, "played": 3},
         ]
     )
     with patch("app.api.admin_users.get_conn", lambda: FakeCtx(conn)):
         res = admin_client.get("/admin/users/summary")
     assert res.status_code == 200
-    assert res.json() == {"users": 3, "joined_24h": 1, "gold": 900, "copper": 40, "staked_24h": 600}
+    assert res.json() == {
+        "users": 3,
+        "joined_24h": 1,
+        "gold": 900,
+        "copper": 40,
+        "staked_24h": 600,
+        "played_24h": 3,
+    }
 
 
 def test_invalid_segment_is_ignored():
@@ -166,3 +173,21 @@ def test_expired_or_forged_players_token_is_rejected(monkeypatch):
     assert players.verify(good)
     assert not players.verify(good[:-2] + ("AA" if good[-2:] != "AA" else "BB"))
     assert not players.verify("")
+
+
+def test_credit_request_validation():
+    from app.api.admin_users import CreditRequest
+
+    assert CreditRequest(target="@artem", amount=10, currency="gold", idempotency_key="abc12345")
+    for bad in (
+        {"amount": 0},
+        {"amount": 1_000_001},
+        {"currency": "diamonds"},
+        {"idempotency_key": "short"},
+        {"idempotency_key": "bad key!"},
+        {"target": ""},
+    ):
+        body = {"target": "@artem", "amount": 10, "currency": "gold", "idempotency_key": "abc12345"}
+        body.update(bad)
+        with pytest.raises(ValueError):
+            CreditRequest(**body)

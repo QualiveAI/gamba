@@ -116,7 +116,7 @@ async def list_users(
 
 @router.get("/admin/users/summary")
 async def users_summary(access=Depends(require_players_access)):  # noqa: B008
-    """Сводка: всего игроков, новые за сутки, сумма балансов, ставки за сутки."""
+    """Сводка: всего игроков, новые и играющие за сутки, сумма балансов, ставки."""
     async with get_conn() as conn:
         users = await (
             await conn.execute(
@@ -129,9 +129,82 @@ async def users_summary(access=Depends(require_players_access)):  # noqa: B008
         ).fetchone()
         bets = await (
             await conn.execute(
-                "SELECT coalesce(-sum(delta), 0) AS staked FROM ledger_entries "
+                "SELECT coalesce(-sum(delta), 0) AS staked, count(DISTINCT user_id) AS played "
+                "FROM ledger_entries "
                 "WHERE currency = 'units' AND reason IN ('case_open', 'mines_stake') "
                 "AND created_at > now() - interval '24 hours'"
             )
         ).fetchone()
-    return dict(users) | {"staked_24h": int(bets["staked"])}
+    return dict(users) | {"staked_24h": int(bets["staked"]), "played_24h": int(bets["played"])}
+
+
+class CreditRequest(BaseModel):
+    # Цель: локальный ID, Telegram ID или @username; ровно один пользователь.
+    target: str = Field(min_length=1, max_length=64)
+    amount: int = Field(gt=0, le=1_000_000)
+    currency: str = Field(pattern="^(gold|copper)$")
+    # Повтор того же ключа не начисляет второй раз (двойной клик, ретрай).
+    idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post("/admin/users/credit")
+async def credit_user(body: CreditRequest, access=Depends(require_players_access)):  # noqa: B008
+    """Начислить золото или медь игроку: только через ledger, с идемпотентным ref_id."""
+    from core.engine.ledger.ledger import post_entry
+
+    target = body.target.strip()
+    if not target:
+        raise HTTPException(status_code=422, detail="target_required")
+    currency = "freebets" if body.currency == "copper" else "units"
+    async with get_conn() as conn, conn.transaction():
+        if target.lstrip("@").isdecimal() and not target.startswith("@"):
+            number = int(target)
+            rows = await (
+                await conn.execute(
+                    "SELECT id, username FROM users WHERE (telegram_id = %s OR id = %s) "
+                    "AND is_guest = FALSE ORDER BY id LIMIT 2 FOR UPDATE",
+                    (number, number),
+                )
+            ).fetchall()
+        else:
+            rows = await (
+                await conn.execute(
+                    "SELECT id, username FROM users WHERE lower(ltrim(username, '@')) = lower(%s) "
+                    "AND is_guest = FALSE ORDER BY id LIMIT 2 FOR UPDATE",
+                    (target.lstrip("@"),),
+                )
+            ).fetchall()
+        if not rows:
+            raise HTTPException(status_code=404, detail="target_not_found")
+        if len(rows) != 1:
+            raise HTTPException(status_code=409, detail="target_ambiguous")
+        user_id = rows[0]["id"]
+        ref_id = f"admin-credit-web:{body.idempotency_key}"
+        duplicate = await (
+            await conn.execute(
+                "SELECT 1 FROM ledger_entries WHERE user_id = %s AND currency = %s AND ref_id = %s",
+                (user_id, currency, ref_id),
+            )
+        ).fetchone()
+        if not duplicate:
+            await post_entry(
+                conn,
+                user_id=user_id,
+                currency=currency,
+                delta=body.amount,
+                reason="admin_credit",
+                ref_id=ref_id,
+            )
+        balances = await (
+            await conn.execute(
+                "SELECT balance_units, balance_freebets FROM users WHERE id = %s", (user_id,)
+            )
+        ).fetchone()
+    return {
+        "user_id": user_id,
+        "credits": body.amount,
+        "currency": body.currency,
+        "duplicate": bool(duplicate),
+        "balance_units": int(balances["balance_units"]),
+        "balance_freebets": int(balances["balance_freebets"]),
+    }

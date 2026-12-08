@@ -58,6 +58,27 @@
     return data;
   }
 
+  async function post(path, body) {
+    if (!state.token) throw new Error('Войдите по паролю.');
+    const res = await fetch(API_ORIGIN + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.token },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) clearToken();
+    if (!res.ok) {
+      const detail = typeof data.detail === 'string' ? data.detail : '';
+      const messages = {
+        target_not_found: 'Игрок не найден.',
+        target_ambiguous: 'Подходит несколько игроков — уточните @username.',
+        target_required: 'Укажите игрока.',
+      };
+      throw new Error(messages[detail] || 'Не удалось начислить.');
+    }
+    return data;
+  }
+
   function cell(tr, text, cls) {
     const td = document.createElement('td');
     td.textContent = text == null ? '' : String(text);
@@ -125,6 +146,7 @@
     const data = await api('/admin/users/summary');
     $('s-users').textContent = num(data.users);
     $('s-new').textContent = '+' + num(data.joined_24h);
+    $('s-played').textContent = num(data.played_24h);
     $('s-gold').textContent = num(data.gold);
     $('s-copper').textContent = num(data.copper);
     $('s-staked').textContent = num(data.staked_24h);
@@ -183,6 +205,32 @@
     state.q = state.segment = '';
     state.offset = 0;
     load().catch(fail);
+  });
+  $('credit-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('error').hidden = true;
+    $('credit-result').hidden = true;
+    $('credit-btn').disabled = true;
+    try {
+      // Ключ на один клик: ретрай того же запроса не начислит второй раз.
+      const data = await post('/admin/users/credit', {
+        target: $('credit-target').value.trim(),
+        amount: Number($('credit-amount').value),
+        currency: $('credit-currency').value,
+        idempotency_key: (crypto.randomUUID?.() || String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, ''),
+      });
+      const cur = data.currency === 'copper' ? 'меди' : 'золота';
+      $('credit-result').textContent = (data.duplicate ? 'Уже начислено ранее: ' : 'Начислено ') +
+        `${data.credits} ${cur} игроку #${data.user_id} (баланс ${num(data.balance_units)} / ${num(data.balance_freebets)})`;
+      $('credit-result').hidden = false;
+      $('credit-amount').value = '';
+      await loadSummary();
+      await load();
+    } catch (error) {
+      fail(error);
+    } finally {
+      $('credit-btn').disabled = false;
+    }
   });
 
   if (state.token) enter();

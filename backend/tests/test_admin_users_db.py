@@ -37,26 +37,27 @@ def seeded():
             row = conn.execute(
                 "INSERT INTO users (telegram_id, username, balance_units, balance_freebets) "
                 "VALUES (%s, %s, %s, 7) RETURNING id",
-                (tg_id, username, 500 if tg_id == ALICE else 0),
+                (tg_id, username, 850 if tg_id == ALICE else 0),
             ).fetchone()
             ids[username] = row[0]
         guest = conn.execute(
             "INSERT INTO users (telegram_id, username, is_guest) VALUES (%s, %s, TRUE) RETURNING id",
             (GUEST, f"guest-{uuid.uuid4().hex[:8]}"),
         ).fetchone()
-        conn.execute(
-            "INSERT INTO ledger_entries (user_id, delta, reason, ref_id, balance_after, currency) VALUES "
-            "(%s, -120, 'case_open', %s, 380, 'units'), (%s, -30, 'mines_stake', %s, 350, 'units'), "
-            "(%s, -999, 'topup', %s, 500, 'units')",
-            (
-                ids["alice_db"],
-                uuid.uuid4().hex,
-                ids["alice_db"],
-                uuid.uuid4().hex,
-                ids["alice_db"],
-                uuid.uuid4().hex,
-            ),
-        )
+        # Баланс обязан совпадать с суммой журнала (ledger invariant), поэтому
+        # стартовые монеты тоже записаны проводкой. topup не считается ставкой.
+        entries = [
+            (1000, "topup", "units", 1000),
+            (-120, "case_open", "units", 880),
+            (-30, "mines_stake", "units", 850),
+            (7, "topup", "freebets", 7),
+        ]
+        for delta, reason, currency, after in entries:
+            conn.execute(
+                "INSERT INTO ledger_entries (user_id, delta, reason, ref_id, balance_after, currency) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (ids["alice_db"], delta, reason, uuid.uuid4().hex, after, currency),
+            )
         conn.commit()  # psycopg в автокоммите False: без фиксации данные не видны
         yield {**ids, "guest": guest[0]}
         conn.execute(
@@ -112,7 +113,7 @@ async def delta_of(app, headers, seeded):
 async def test_summary_counts_players_but_not_guests(admin, headers, seeded):
     delta = await delta_of(admin, headers, seeded)
     assert delta["users"] == 2
-    assert delta["gold"] == 500
+    assert delta["gold"] == 850
     assert delta["copper"] == 14
     # Гость из фикстуры не попадает в total, даже если других тестов в БД нет.
     guests = (await get(admin, "/admin/users", headers, q="guest-")).json()["total"]
@@ -150,3 +151,53 @@ async def test_without_token_is_denied(admin, seeded):
     assert (await get(admin, "/admin/users")).status_code == 401
     wrong = {"Authorization": "Bearer not-a-players-token"}
     assert (await get(admin, "/admin/users", wrong)).status_code == 401
+
+
+async def credit(admin, headers, **body):
+    request = {
+        "target": str(ALICE),
+        "amount": 100,
+        "currency": "gold",
+        "idempotency_key": "key-0001",
+    }
+    request.update(body)
+    transport = httpx.ASGITransport(app=admin)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.post("/admin/users/credit", json=request, headers=headers)
+
+
+@pytest.mark.asyncio
+async def test_credit_adds_currency_once_per_key(admin, headers, seeded):
+    first = await credit(admin, headers, idempotency_key="credit-once")
+    assert first.status_code == 200, first.text
+    assert first.json()["credits"] == 100 and first.json()["duplicate"] is False
+    assert first.json()["balance_units"] == 950
+
+    again = await credit(admin, headers, idempotency_key="credit-once")
+    assert again.status_code == 200
+    assert again.json()["duplicate"] is True and again.json()["balance_units"] == 950
+
+    copper = await credit(
+        admin, headers, currency="copper", amount=7, idempotency_key="credit-copper"
+    )
+    assert copper.json()["balance_freebets"] == 14  # 7 стартовых + 7
+
+    with psycopg.connect(TEST_DSN) as conn:
+        rows = conn.execute(
+            "SELECT currency, delta FROM ledger_entries WHERE user_id = %s AND reason = 'admin_credit' "
+            "ORDER BY id",
+            (seeded["alice_db"],),
+        ).fetchall()
+    assert rows == [("units", 100), ("freebets", 7)]
+
+
+@pytest.mark.asyncio
+async def test_credit_rejects_unknown_guest_and_bad_amount(admin, headers, seeded):
+    missing = await credit(admin, headers, target="@nobody_here")
+    assert missing.status_code == 404
+    guest = await credit(admin, headers, target=str(seeded["guest"]))
+    assert guest.status_code == 404
+    bad = await credit(admin, headers, amount=0)
+    assert bad.status_code == 422
+    # Медь/золото ограничены: без токена начислять нельзя.
+    assert (await credit(admin, {}, idempotency_key="no-token-key")).status_code == 401

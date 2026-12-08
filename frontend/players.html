@@ -21,6 +21,11 @@
     .stat b { display:block; font-size:20px; }
     .stat span { color:var(--mute); font-size:12px; }
     form.filters { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+    .credit { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:18px; }
+    .credit h2 { margin:0 0 10px; font-size:14px; font-weight:600; }
+    .credit form { display:flex; flex-wrap:wrap; gap:10px; }
+    .credit input { flex:1 1 180px; min-width:0; }
+    .credit input[type=number] { flex:0 1 120px; }
     input, select, button { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
     input[type=search] { min-width:260px; flex:1 1 260px; }
     button { cursor:pointer; }
@@ -58,9 +63,24 @@
       <section class="stats" id="stats" hidden>
         <div class="stat"><b id="s-users">—</b><span>игроков всего</span></div>
         <div class="stat"><b id="s-new">—</b><span>новых за 24 ч</span></div>
+        <div class="stat"><b id="s-played">—</b><span>играли за 24 ч</span></div>
         <div class="stat"><b class="gold" id="s-gold">—</b><span>золото в кошельках</span></div>
         <div class="stat"><b class="copper" id="s-copper">—</b><span>медь в кошельках</span></div>
         <div class="stat"><b id="s-staked">—</b><span>ставок за 24 ч (золото)</span></div>
+      </section>
+
+      <section class="credit" id="credit">
+        <h2>Начислить валюту</h2>
+        <form id="credit-form">
+          <input id="credit-target" placeholder="ID, Telegram ID или @username" autocomplete="off" maxlength="64" />
+          <input id="credit-amount" type="number" min="1" max="1000000" step="1" placeholder="сумма" />
+          <select id="credit-currency">
+            <option value="gold">золото</option>
+            <option value="copper">медь</option>
+          </select>
+          <button type="submit" id="credit-btn">Начислить</button>
+        </form>
+        <p class="note" id="credit-result" hidden></p>
       </section>
 
       <form class="filters" id="filters">
