@@ -1,7 +1,7 @@
 """Маршруты /admin/users* на настоящем PostgreSQL (изолированная *_test БД).
 
-Роуты вызываем через ASGI-транспорт; доступ проверяется подменой require_admin,
-а сам guard и JWT — в test_admin_users_unit.py.
+Роуты вызываем через ASGI-транспорт с настоящим парольным доступом (сессия
+/players → токен), а guard и JWT отдельно покрыты в test_admin_users_unit.py.
 """
 
 import uuid
@@ -12,13 +12,13 @@ import pytest
 from fastapi import FastAPI
 
 from app.api.admin_users import router as admin_users_router
-from app.api.deps import get_current_user
-from app.auth.jwt import issue_token
+from app.auth import players
 from app.config import settings
 from tests.conftest import TEST_DSN
 
+PASSWORD = "test-players-password"
+
 # Сводка считает всю БД, поэтому проверяем только свои строки.
-# Причины списаний: case_open — кейс, mines_stake — ставка Mines.
 ALICE = 777000101
 BOB = 777000102
 GUEST = 777000103
@@ -68,15 +68,17 @@ def seeded():
 
 
 @pytest.fixture()
-async def admin_ctx(monkeypatch):
-    # Отдельное приложение с одним роутером: overrides на app.main не видны,
-    # потому что зависимости уже связаны при include_router.
-    monkeypatch.setattr(settings, "admin_telegram_ids", str(ALICE))
+def admin(monkeypatch):
+    # Отдельное приложение с одним роутером: вход по паролю, как на странице.
+    monkeypatch.setattr(settings, "admin_players_password", PASSWORD)
     app = FastAPI()
     app.include_router(admin_users_router)
-    admin_user = {"id": 1, "auth_scope": "primary", "is_guest": False, "telegram_id": ALICE}
-    app.dependency_overrides[get_current_user] = lambda: admin_user
-    yield app
+    return app
+
+
+@pytest.fixture()
+def headers(admin):
+    return {"Authorization": "Bearer " + players.issue()}
 
 
 async def get(app, path, headers=None, **params):
@@ -85,9 +87,9 @@ async def get(app, path, headers=None, **params):
         return await client.get(path, headers=headers, params=params)
 
 
-async def delta_of(app, seeded):
+async def delta_of(app, headers, seeded):
     """Изменение сводки, вызванное только этими пользователями."""
-    body = (await get(app, "/admin/users/summary")).json()
+    body = (await get(app, "/admin/users/summary", headers)).json()
     ids = (seeded["alice_db"], seeded["bob_db"])
     with psycopg.connect(TEST_DSN) as conn:
         mine = (
@@ -107,46 +109,44 @@ async def delta_of(app, seeded):
 
 
 @pytest.mark.asyncio
-async def test_summary_counts_players_but_not_guests(admin_ctx, seeded):
-    delta = await delta_of(admin_ctx, seeded)
+async def test_summary_counts_players_but_not_guests(admin, headers, seeded):
+    delta = await delta_of(admin, headers, seeded)
     assert delta["users"] == 2
     assert delta["gold"] == 500
     assert delta["copper"] == 14
     # Гость из фикстуры не попадает в total, даже если других тестов в БД нет.
-    guests = (await get(admin_ctx, "/admin/users", q="guest-")).json()["total"]
+    guests = (await get(admin, "/admin/users", headers, q="guest-")).json()["total"]
     assert guests == 0
 
 
 @pytest.mark.asyncio
-async def test_summary_staked_counts_only_game_spends(admin_ctx, seeded):
-    body = (await get(admin_ctx, "/admin/users/summary")).json()
+async def test_summary_staked_counts_only_game_spends(admin, headers, seeded):
+    body = (await get(admin, "/admin/users/summary", headers)).json()
     assert body["staked_24h"] >= 150  # case_open (120) + mines_stake (30), без topup
 
 
 @pytest.mark.asyncio
-async def test_search_and_segment_filters(admin_ctx, seeded):
-    body = (await get(admin_ctx, "/admin/users", q="bob_db")).json()
+async def test_search_and_segment_filters(admin, headers, seeded):
+    body = (await get(admin, "/admin/users", headers, q="bob_db")).json()
     assert body["total"] == 1 and body["items"][0]["telegram_id"] == BOB
 
-    body = (await get(admin_ctx, "/admin/users", q=str(ALICE))).json()
+    body = (await get(admin, "/admin/users", headers, q=str(ALICE))).json()
     assert [row["username"] for row in body["items"]] == ["alice_db"]
 
-    segment = (await get(admin_ctx, "/admin/users", segment="new", limit=200)).json()
+    segment = (await get(admin, "/admin/users", headers, segment="new", limit=200)).json()
     assert {"alice_db", "bob_db"} <= {row["username"] for row in segment["items"]}
 
 
 @pytest.mark.asyncio
-async def test_pagination_pages_do_not_overlap(admin_ctx, seeded):
-    first = (await get(admin_ctx, "/admin/users", limit=1, offset=0)).json()
-    second = (await get(admin_ctx, "/admin/users", limit=1, offset=1)).json()
+async def test_pagination_pages_do_not_overlap(admin, headers, seeded):
+    first = (await get(admin, "/admin/users", headers, limit=1, offset=0)).json()
+    second = (await get(admin, "/admin/users", headers, limit=1, offset=1)).json()
     assert first["total"] == second["total"] >= 2
     assert first["items"][0]["id"] != second["items"][0]["id"]
 
 
 @pytest.mark.asyncio
-async def test_non_admin_token_is_denied(seeded):
-    # Настоящий guard: приложение без override, реальный JWT обычного игрока.
-    app = FastAPI()
-    app.include_router(admin_users_router)
-    headers = {"Authorization": "Bearer " + issue_token(seeded["alice_db"], scope="primary")}
-    assert (await get(app, "/admin/users", headers)).status_code in {401, 403}
+async def test_without_token_is_denied(admin, seeded):
+    assert (await get(admin, "/admin/users")).status_code == 401
+    wrong = {"Authorization": "Bearer not-a-players-token"}
+    assert (await get(admin, "/admin/users", wrong)).status_code == 401

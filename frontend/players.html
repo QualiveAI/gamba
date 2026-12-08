@@ -11,6 +11,11 @@
     header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
     h1 { margin:0; font-size:18px; font-weight:600; }
     main { padding:20px; max-width:1200px; margin:0 auto; }
+    .login { max-width:380px; margin:60px auto; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px; }
+    .login h2 { margin:0 0 6px; font-size:16px; }
+    .login p { color:var(--mute); margin:0 0 14px; font-size:13px; }
+    .login form { display:flex; gap:8px; }
+    .login input { flex:1; }
     .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:18px; }
     .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
     .stat b { display:block; font-size:20px; }
@@ -36,40 +41,52 @@
 <body>
   <header>
     <h1>Игроки</h1>
-    <span class="pill" id="whoami">проверка доступа…</span>
+    <span class="pill" id="whoami">вход по паролю</span>
     <a href="admin.html" style="color:var(--mute); margin-left:auto;">остальная админка</a>
   </header>
   <main>
-    <section class="stats" id="stats" hidden>
-      <div class="stat"><b id="s-users">—</b><span>игроков всего</span></div>
-      <div class="stat"><b id="s-new">—</b><span>новых за 24 ч</span></div>
-      <div class="stat"><b class="gold" id="s-gold">—</b><span>золото в кошельках</span></div>
-      <div class="stat"><b class="copper" id="s-copper">—</b><span>медь в кошельках</span></div>
-      <div class="stat"><b id="s-staked">—</b><span>ставок за 24 ч (золото)</span></div>
+    <section class="login" id="login">
+      <h2>Доступ администратора</h2>
+      <p>Введите пароль администратора. Сессия живёт 12 часов и только для этой страницы.</p>
+      <form id="login-form">
+        <input type="password" id="password" autocomplete="current-password" placeholder="пароль" maxlength="256" />
+        <button type="submit" id="login-btn">Войти</button>
+      </form>
     </section>
 
-    <form class="filters" id="filters">
-      <input type="search" id="q" placeholder="username, Roblox-ник, Telegram ID или ID" autocomplete="off" maxlength="64" />
-      <select id="segment">
-        <option value="">все сегменты</option>
-        <option value="new">new</option>
-        <option value="active">active</option>
-        <option value="veteran">veteran</option>
-      </select>
-      <button type="submit">Найти</button>
-      <button type="button" id="reset">Сбросить</button>
-    </form>
+    <div id="content" hidden>
+      <section class="stats" id="stats" hidden>
+        <div class="stat"><b id="s-users">—</b><span>игроков всего</span></div>
+        <div class="stat"><b id="s-new">—</b><span>новых за 24 ч</span></div>
+        <div class="stat"><b class="gold" id="s-gold">—</b><span>золото в кошельках</span></div>
+        <div class="stat"><b class="copper" id="s-copper">—</b><span>медь в кошельках</span></div>
+        <div class="stat"><b id="s-staked">—</b><span>ставок за 24 ч (золото)</span></div>
+      </section>
+
+      <form class="filters" id="filters">
+        <input type="search" id="q" placeholder="username, Roblox-ник, Telegram ID или ID" autocomplete="off" maxlength="64" />
+        <select id="segment">
+          <option value="">все сегменты</option>
+          <option value="new">new</option>
+          <option value="active">active</option>
+          <option value="veteran">veteran</option>
+        </select>
+        <button type="submit">Найти</button>
+        <button type="button" id="reset">Сбросить</button>
+      </form>
+
+      <table>
+        <thead><tr>
+          <th>ID</th><th>Игрок</th><th>Telegram</th><th class="hide-sm">Roblox</th>
+          <th>Золото</th><th>Медь</th><th class="hide-sm">Сегмент</th><th class="hide-sm">Депозит</th><th>Регистрация</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p class="note" id="pager"></p>
+      <p class="note">Показаны только реальные Telegram-игроки. Балансы и дата первого депозита — из БД, ставки — сумма списаний за кейсы и Mines за сутки.</p>
+    </div>
 
     <p class="error" id="error" role="alert" hidden></p>
-    <table>
-      <thead><tr>
-        <th>ID</th><th>Игрок</th><th>Telegram</th><th class="hide-sm">Roblox</th>
-        <th>Золото</th><th>Медь</th><th class="hide-sm">Сегмент</th><th class="hide-sm">Депозит</th><th>Регистрация</th>
-      </tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-    <p class="note" id="pager"></p>
-    <p class="note">Показаны только реальные Telegram-игроки. Балансы и дата первого депозита — из БД, ставки — сумма списаний за кейсы и Mines за сутки.</p>
   </main>
   <script src="js/api-config.js?v=5"></script>
   <script src="js/players.js"></script>

@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { mockJwt } from './commerce-mocks';
 
-// Страница игроков: реальная разметка и js/players.js, API замокан. Backend/Telegram не трогаем.
+// Страница игроков: реальная разметка и js/players.js, API замокан. Backend/Telegram не нужны.
 const USERS = [
   { id: 9, telegram_id: 5027592714, username: 'artem', roblox_username: 'rob_player', balance_units: 5000,
     balance_freebets: 50, segment: 'active', region: null, first_deposit_at: null, created_at: '2026-12-01T00:00:00Z' },
@@ -9,23 +8,20 @@ const USERS = [
     balance_freebets: 51, segment: 'new', region: null, first_deposit_at: '2026-11-30T10:00:00Z', created_at: '2026-12-01T00:00:00Z' },
 ];
 
-const TOKEN = mockJwt();
+const TOKEN = 'players-token';
 
-// Telegram SDK — init-скрипт: иначе page.route перехватывает и документ, и SDK.
-async function mockPlayers(page, options: { initData?: string; summaryStatus?: number } = {}) {
+async function mockPlayers(page, options: { sessionStatus?: number; detail?: string } = {}) {
   const calls: string[] = [];
-  const initData = options.initData ?? 'signed-test-init-data';
-  await page.addInitScript((data: string) => {
-    (window as any).Telegram = { WebApp: { initData: data, initDataUnsafe: {}, ready() {}, expand() {} } };
-  }, initData);
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (!['localhost', '127.0.0.1'].includes(url.hostname)) return route.abort();
     const path = url.pathname;
-    if (path === '/auth/telegram') return route.fulfill({ json: { access_token: TOKEN } });
+    if (path === '/admin/users/session') {
+      if (options.sessionStatus) return route.fulfill({ status: options.sessionStatus, json: { detail: options.detail } });
+      return route.fulfill({ json: { access_token: TOKEN, expires_in: 43200 } });
+    }
     if (path.startsWith('/admin/')) {
       calls.push(`${route.request().method()} ${path}${url.search} ${route.request().headers()['authorization'] ?? ''}`);
-      if (options.summaryStatus) return route.fulfill({ status: options.summaryStatus, json: { detail: 'admin_only' } });
       if (path === '/admin/users/summary') {
         return route.fulfill({ json: { users: 2, joined_24h: 1, gold: 9900, copper: 101, staked_24h: 900 } });
       }
@@ -36,10 +32,17 @@ async function mockPlayers(page, options: { initData?: string; summaryStatus?: n
   return calls;
 }
 
-test('players page renders summary and rows from the admin API', async ({ page }) => {
-  const calls = await mockPlayers(page);
+async function signIn(page) {
   await page.goto('/players.html');
+  await page.locator('#password').fill('correct horse battery');
+  await page.locator('#login-btn').click();
+}
+
+test('password sign-in renders summary and rows', async ({ page }) => {
+  const calls = await mockPlayers(page);
+  await signIn(page);
   await expect(page.locator('#whoami')).toHaveText('доступ подтверждён');
+  await expect(page.locator('#login')).toBeHidden();
   await expect(page.locator('#s-users')).toHaveText('2');
   await expect(page.locator('#s-new')).toHaveText('+1');
   await expect(page.locator('#s-gold')).toHaveText('9 900');
@@ -53,15 +56,17 @@ test('players page renders summary and rows from the admin API', async ({ page }
 
 test('players page search sends q to the admin API', async ({ page }) => {
   const calls = await mockPlayers(page);
-  await page.goto('/players.html');
+  await signIn(page);
+  await expect(page.locator('#rows tr')).toHaveCount(2);
   await page.locator('#q').fill('artem');
   await page.locator('#filters button[type=submit]').click();
   await expect.poll(() => calls.filter(c => c.includes('q=artem')).length).toBeGreaterThan(0);
 });
 
-test('players page without Telegram shows the access error', async ({ page }) => {
-  await mockPlayers(page, { initData: '' });
-  await page.goto('/players.html');
-  await expect(page.locator('#error')).toContainText('Нет доступа');
-  await expect(page.locator('#whoami')).toHaveText('нет доступа');
+test('wrong password shows the error and no data request', async ({ page }) => {
+  const calls = await mockPlayers(page, { sessionStatus: 401, detail: 'wrong_password' });
+  await signIn(page);
+  await expect(page.locator('#error')).toContainText('Неверный пароль');
+  await expect(page.locator('#login')).toBeVisible();
+  expect(calls).toEqual([]);
 });

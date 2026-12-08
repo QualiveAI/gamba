@@ -14,7 +14,7 @@ class FakeCursor:
         return self.row
 
     async def fetchall(self):
-        return [self.row]
+        return [] if self.row is None else [self.row]
 
 
 class FakeConn:
@@ -40,12 +40,13 @@ class FakeCtx:
 
 @pytest.fixture()
 def admin_client(monkeypatch):
-    from app.api import deps
+    from app.api import admin_users
 
-    async def fake_admin(user=None):
-        return {"id": 1, "telegram_id": 5027592714, "auth_scope": "primary", "is_guest": False}
+    async def fake_access():
+        return None
 
-    app.dependency_overrides[deps.require_admin] = fake_admin
+    monkeypatch.setattr(admin_users, "_ATTEMPTS", admin_users.deque())
+    app.dependency_overrides[admin_users.require_players_access] = fake_access
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -105,3 +106,63 @@ def test_invalid_segment_is_ignored():
 
     assert _params("x", "root", 10, 0)["segment"] == ""
     assert _params("x", "veteran", 10, 0)["segment"] == "veteran"
+
+
+def session_client(monkeypatch, password: str):
+    from app.api import admin_users
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "admin_players_password", password)
+    monkeypatch.setattr(admin_users, "_ATTEMPTS", admin_users.deque())
+    return TestClient(app)
+
+
+def test_password_session_issues_players_token(monkeypatch):
+    from app.auth import players
+
+    client = session_client(monkeypatch, "correct horse battery")
+    assert client.post("/admin/users/session", json={"password": "nope"}).status_code == 401
+    res = client.post("/admin/users/session", json={"password": "correct horse battery"})
+    assert res.status_code == 200
+    assert res.json()["expires_in"] == players.TTL_SECONDS
+    assert players.verify(res.json()["access_token"])
+
+
+def test_password_session_disabled_without_secret(monkeypatch):
+    client = session_client(monkeypatch, "")
+    res = client.post("/admin/users/session", json={"password": "anything"})
+    assert res.status_code == 503
+
+
+def test_password_attempts_are_throttled(monkeypatch):
+    client = session_client(monkeypatch, "correct horse battery")
+    for _ in range(10):
+        assert client.post("/admin/users/session", json={"password": "bad"}).status_code == 401
+    assert (
+        client.post("/admin/users/session", json={"password": "correct horse battery"}).status_code
+        == 429
+    )
+
+
+def test_players_token_grants_only_players_routes(monkeypatch):
+    from app.auth import players
+
+    monkeypatch.setattr(players.settings, "admin_players_password", "correct horse battery")
+    conn = FakeConn([{"c": 0}, None])
+    token = players.issue()
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer " + token}
+    with patch("app.api.admin_users.get_conn", lambda: FakeCtx(conn)):
+        assert client.get("/admin/users", headers=headers).status_code == 200
+    # Тот же токен не открывает остальную админку (обычный JWT-путь).
+    assert client.get("/admin/ledger/reconcile", headers=headers).status_code == 401
+
+
+def test_expired_or_forged_players_token_is_rejected(monkeypatch):
+    from app.auth import players
+
+    monkeypatch.setattr(players.settings, "admin_players_password", "correct horse battery")
+    good = players.issue()
+    assert players.verify(good)
+    assert not players.verify(good[:-2] + ("AA" if good[-2:] != "AA" else "BB"))
+    assert not players.verify("")

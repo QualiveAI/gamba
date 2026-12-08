@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     yoomoney_redirect_uri: str = ""
     yoomoney_webhook_secret: str = ""
     admin_telegram_ids: str = ""
+    # Пароль страницы /players (вместо входа через Telegram). Пусто = вход по паролю выключен.
+    admin_players_password: str = ""
     fernet_key: str = ""
     env: str = "dev"
     log_level: str = "INFO"

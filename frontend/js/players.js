@@ -1,14 +1,13 @@
-/* Страница игроков: читает /admin/users*, не хранит и не выводит секреты или платёжные данные. */
+/* Страница игроков: пароль → короткоживущий токен на чтение /admin/users*.
+   Секретов и платёжных данных страница не хранит и не выводит. */
 (() => {
   'use strict';
-  const tg = window.Telegram?.WebApp;
-  if (tg) { tg.ready(); tg.expand(); }
   // Тот же origin, что у Mini App: на Pages — /api (Function), локально — FastAPI :8000.
   const API_ORIGIN = String(window.WINDROP_API_ORIGIN || window.location.origin).replace(/\/+$/, '');
   const WAKE = String(window.WINDROP_WAKE_ORIGIN || '').replace(/\/+$/, '');
+  const TOKEN_KEY = 'players_token';
   const PAGE = 50;
-  // Токен живёт только в памяти этой страницы: в URL и storage его не кладём.
-  const state = { token: '', q: '', segment: '', offset: 0, total: 0 };
+  const state = { token: sessionStorage.getItem(TOKEN_KEY) || '', q: '', segment: '', offset: 0, total: 0 };
   const $ = (id) => document.getElementById(id);
   const num = (value) => Number(value || 0).toLocaleString('ru-RU');
   const when = (value) => value ? new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -19,33 +18,42 @@
     box.textContent = error && error.message ? error.message : 'Запрос не выполнен.';
   }
 
-  // URL всегда нужен живой запрос из браузера: Render не поднимается от CF-прокси.
+  function clearToken() {
+    state.token = '';
+    sessionStorage.removeItem(TOKEN_KEY);
+  }
+
+  // Render free засыпает: живой запрос из браузера его будит, CF-прокси — нет.
   function wakeUpstream() {
     if (!WAKE) return;
     try { fetch(WAKE + '/health/live', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (_) {}
   }
 
-  async function auth() {
-    if (state.token) return;
-    const initData = typeof tg?.initData === 'string' ? tg.initData.trim() : '';
-    if (!initData) throw new Error('Нет доступа: откройте страницу кнопкой админ-бота в Telegram.');
+  async function login(password) {
     wakeUpstream();
-    const res = await fetch(API_ORIGIN + '/auth/telegram', {
+    const res = await fetch(API_ORIGIN + '/admin/users/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ init_data: initData }),
+      body: JSON.stringify({ password }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || typeof data.access_token !== 'string' || !data.access_token) {
-      throw new Error('Нет доступа: откройте страницу кнопкой админ-бота в Telegram.');
+      const detail = typeof data.detail === 'string' ? data.detail : '';
+      const messages = {
+        wrong_password: 'Неверный пароль.',
+        too_many_attempts: 'Слишком много попыток. Подождите 10 минут.',
+        players_password_disabled: 'Вход по паролю не настроен на сервере.',
+      };
+      throw new Error(messages[detail] || 'Не удалось войти.');
     }
     state.token = data.access_token;
+    sessionStorage.setItem(TOKEN_KEY, state.token);
   }
 
   async function api(path) {
-    await auth();
+    if (!state.token) throw new Error('Войдите по паролю.');
     const res = await fetch(API_ORIGIN + path, { headers: { Authorization: 'Bearer ' + state.token } });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) state.token = '';
+    if (res.status === 401) clearToken();
     if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Запрос не выполнен.');
     return data;
   }
@@ -99,20 +107,28 @@
     make('вперёд ›', state.offset + PAGE, state.offset + PAGE >= state.total);
   }
 
+  function showLogin(message) {
+    $('content').hidden = true;
+    $('login').hidden = false;
+    $('whoami').textContent = 'вход по паролю';
+    $('password').value = '';
+    if (message) fail(new Error(message));
+  }
+
+  function showContent() {
+    $('login').hidden = true;
+    $('content').hidden = false;
+    $('whoami').textContent = 'доступ подтверждён';
+  }
+
   async function loadSummary() {
-    try {
-      const data = await api('/admin/users/summary');
-      $('s-users').textContent = num(data.users);
-      $('s-new').textContent = '+' + num(data.joined_24h);
-      $('s-gold').textContent = num(data.gold);
-      $('s-copper').textContent = num(data.copper);
-      $('s-staked').textContent = num(data.staked_24h);
-      $('stats').hidden = false;
-      $('whoami').textContent = 'доступ подтверждён';
-    } catch (error) {
-      $('whoami').textContent = 'нет доступа';
-      fail(error);
-    }
+    const data = await api('/admin/users/summary');
+    $('s-users').textContent = num(data.users);
+    $('s-new').textContent = '+' + num(data.joined_24h);
+    $('s-gold').textContent = num(data.gold);
+    $('s-copper').textContent = num(data.copper);
+    $('s-staked').textContent = num(data.staked_24h);
+    $('stats').hidden = false;
   }
 
   async function load() {
@@ -130,6 +146,30 @@
     renderPager();
   }
 
+  async function enter() {
+    showContent();
+    try {
+      await loadSummary();
+      await load();
+    } catch (error) {
+      if (!state.token) return showLogin(error.message);
+      fail(error);
+    }
+  }
+
+  $('login-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('error').hidden = true;
+    $('login-btn').disabled = true;
+    try {
+      await login($('password').value);
+      await enter();
+    } catch (error) {
+      fail(error);
+    } finally {
+      $('login-btn').disabled = false;
+    }
+  });
   $('filters').addEventListener('submit', (event) => {
     event.preventDefault();
     state.q = $('q').value;
@@ -145,6 +185,6 @@
     load().catch(fail);
   });
 
-  loadSummary();
-  load().catch(fail);
+  if (state.token) enter();
+  else showLogin('');
 })();

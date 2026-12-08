@@ -1,12 +1,65 @@
 """Просмотр игроков для админки: только чтение, без раскрытия секретов и платёжных данных."""
 
-from fastapi import APIRouter, Depends, Query
+import time
+from collections import deque
 
-from app.api.deps import require_admin
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from app.api.deps import get_current_user, require_admin
+from app.auth import players
 from app.db import get_conn
 
 # Корень роутера — полный путь: у FastAPI бэкенда нет префикса /api.
 router = APIRouter(tags=["admin"])
+
+
+class PlayersSessionRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+# Неудачные попытки пароля ограничены по времени: одна общая корзина на процесс,
+# потому что за Pages-прокси все запросы приходят с одного адреса.
+_ATTEMPTS: deque[float] = deque()
+_ATTEMPT_WINDOW = 600.0
+_ATTEMPT_LIMIT = 10
+
+
+def _throttled() -> bool:
+    now = time.monotonic()
+    while _ATTEMPTS and now - _ATTEMPTS[0] > _ATTEMPT_WINDOW:
+        _ATTEMPTS.popleft()
+    return len(_ATTEMPTS) >= _ATTEMPT_LIMIT
+
+
+def _bearer(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return ""
+    return authorization.split(" ", 1)[1].strip()
+
+
+async def require_players_access(
+    authorization: str | None = Header(default=None),  # noqa: B008
+):
+    """Доступ к /admin/users*: токен страницы по паролю либо обычный админ из Telegram."""
+    token = _bearer(authorization)
+    if token and players.verify(token):
+        return
+    user = await get_current_user(authorization)
+    await require_admin(user)
+
+
+@router.post("/admin/users/session")
+async def players_session(body: PlayersSessionRequest, request: Request):  # noqa: B008
+    if not players.configured():
+        raise HTTPException(status_code=503, detail="players_password_disabled")
+    if _throttled():
+        raise HTTPException(status_code=429, detail="too_many_attempts")
+    if not players.password_matches(body.password):
+        _ATTEMPTS.append(time.monotonic())
+        raise HTTPException(status_code=401, detail="wrong_password")
+    return {"access_token": players.issue(), "expires_in": players.TTL_SECONDS}
+
 
 # Один срез для счётчика и выборки: LIMIT/OFFSET считаются по тому же фильтру.
 _WHERE = """
@@ -42,7 +95,7 @@ async def list_users(
     segment: str = "",
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    admin=Depends(require_admin),  # noqa: B008
+    access=Depends(require_players_access),  # noqa: B008
 ):
     params = _params(q, segment, limit, offset)
     async with get_conn() as conn:
@@ -62,7 +115,7 @@ async def list_users(
 
 
 @router.get("/admin/users/summary")
-async def users_summary(admin=Depends(require_admin)):  # noqa: B008
+async def users_summary(access=Depends(require_players_access)):  # noqa: B008
     """Сводка: всего игроков, новые за сутки, сумма балансов, ставки за сутки."""
     async with get_conn() as conn:
         users = await (

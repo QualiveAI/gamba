@@ -64,6 +64,9 @@ envVarGroups:
         sync: false # только после revoke в @BotFather
       - key: ADMIN_TELEGRAM_IDS
         sync: false
+      # Пароль страницы /players (вход без Telegram). Пусто = вход по паролю выключен.
+      - key: ADMIN_PLAYERS_PASSWORD
+        sync: false
       # Адрес публичного API: нужен для setWebhook при провижининге на старте.
       - key: PUBLIC_BASE_URL
         sync: false # https://windrop-api.onrender.com
