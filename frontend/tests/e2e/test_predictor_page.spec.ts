@@ -81,3 +81,26 @@ test('api failure shows the error', async ({ page }) => {
   await expect(page.locator('#error')).toContainText('Запрос не выполнен');
   await expect(page.locator('#whoami')).toHaveText('нет доступа');
 });
+
+test('auth_bot_id from the URL is forwarded to the API', async ({ page }) => {
+  const bodies: unknown[] = [];
+  await page.addInitScript(() => {
+    (window as any).Telegram = { WebApp: { initData: 'signed-test-init-data', ready() {}, expand() {} } };
+  });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    // telegram.org SDK не грузим: он перетёр бы init-скрипт с initData.
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) return route.abort();
+    if (url.pathname === '/auth/telegram') {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ json: { access_token: 'predictor-jwt' } });
+    }
+    if (url.pathname === '/predictor/status') {
+      return route.fulfill({ json: { active: false, ends_at: null, price_units: 500, days: 30 } });
+    }
+    return route.fallback();
+  });
+  await page.goto('/predictor?auth_bot_id=8850991324');
+  await expect(page.locator('#sub-state')).toHaveText('не активна');
+  expect(bodies).toEqual([{ init_data: 'signed-test-init-data', auth_bot_id: 8850991324 }]);
+});

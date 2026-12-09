@@ -5,6 +5,9 @@
   if (tg) { tg.ready(); tg.expand(); }
   const API_ORIGIN = String(window.WINDROP_API_ORIGIN || window.location.origin).replace(/\/+$/, '');
   const WAKE = String(window.WINDROP_WAKE_ORIGIN || '').replace(/\/+$/, '');
+  // Бот, открывший Web App: для отдельного бота предсказателя его id приходит в URL.
+  const botParam = new URLSearchParams(window.location.search).getAll('auth_bot_id');
+  const authBotId = botParam.length === 1 && /^[1-9]\d{0,18}$/.test(botParam[0]) ? Number(botParam[0]) : undefined;
   const state = { token: '' };
   const $ = (id) => document.getElementById(id);
   const num = (value, digits = 2) => Number(value || 0).toLocaleString('ru-RU', { maximumFractionDigits: digits });
@@ -24,11 +27,11 @@
   async function auth() {
     if (state.token) return;
     const initData = typeof tg?.initData === 'string' ? tg.initData.trim() : '';
-    if (!initData) throw new Error('Откройте страницу из бота в Telegram.');
+    if (!initData) throw new Error('Откройте страницу кнопкой «Abrir o previsor» в боте Telegram.');
     wakeUpstream();
     const res = await fetch(API_ORIGIN + '/auth/telegram', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ init_data: initData }),
+      body: JSON.stringify(authBotId ? { init_data: initData, auth_bot_id: authBotId } : { init_data: initData }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || typeof data.access_token !== 'string' || !data.access_token) {
