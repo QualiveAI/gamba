@@ -44,3 +44,28 @@ async def test_predictor_bot_id_unknown_without_token(monkeypatch):
     body = TelegramAuthRequest(init_data=make_init_data(PREDICTOR_TOKEN), auth_bot_id=777777777)
     with pytest.raises(HTTPException):
         await auth_telegram(body)
+
+
+@pytest.mark.asyncio
+async def test_predictor_jwt_passes_current_user_check(bots):
+    from app.api.deps import get_current_user
+
+    body = TelegramAuthRequest(init_data=make_init_data(PREDICTOR_TOKEN), auth_bot_id=777777777)
+    jwt = (await auth_telegram(body))["access_token"]
+    user = await get_current_user("Bearer " + jwt)
+    assert user["telegram_id"] == 42
+    assert user["auth_bot_id"] == 777777777
+
+
+@pytest.mark.asyncio
+async def test_untrusted_bot_id_is_rejected_in_current_user(bots):
+    from app.api.deps import get_current_user
+    from app.auth.jwt import issue_token
+    from app.db import get_conn
+
+    async with get_conn() as conn:
+        row = await (await conn.execute("SELECT id FROM users WHERE telegram_id = 42")).fetchone()
+    token = issue_token(row["id"], scope="primary", auth_bot_id=555555555)
+    with pytest.raises(HTTPException) as error:
+        await get_current_user("Bearer " + token)
+    assert error.value.status_code == 401

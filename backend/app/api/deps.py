@@ -2,7 +2,7 @@ from fastapi import Depends, Header, HTTPException
 
 from app.auth.jwt import AuthClaims, JWTError, verify_claims
 from app.bot.pool import get_bot, managed_owner_matches
-from app.bot.security import BotSecurityError, main_bot_id
+from app.bot.security import BotSecurityError, main_bot_id, token_bot_id
 from app.config import settings
 from app.db import get_conn
 
@@ -62,11 +62,15 @@ async def get_current_user(authorization: str | None = Header(default=None)):
         elif user["is_guest"]:
             raise HTTPException(status_code=401, detail="invalid_auth_scope")
         elif claims.scope == "primary":
+            # Отдельный бот предсказателя — тоже доверенный вход, если настроен.
             try:
-                valid_primary = claims.auth_bot_id == main_bot_id()
+                trusted = {main_bot_id()}
+                predictor_token = str(getattr(settings, "predictor_bot_token", "") or "").strip()
+                if predictor_token:
+                    trusted.add(token_bot_id(predictor_token))
             except BotSecurityError:
-                valid_primary = False
-            if not valid_primary or not user["telegram_id"]:
+                trusted = set()
+            if claims.auth_bot_id not in trusted or not user["telegram_id"]:
                 raise HTTPException(status_code=401, detail="primary_auth_required")
         elif claims.scope == "roblox" and not user["roblox_user_id"]:
             raise HTTPException(status_code=401, detail="invalid_auth_scope")
