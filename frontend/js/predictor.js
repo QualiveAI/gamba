@@ -35,7 +35,9 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || typeof data.access_token !== 'string' || !data.access_token) {
-      throw new Error('Не удалось войти через Telegram.');
+      throw new Error(
+        `Не удалось войти через Telegram (${res.status}). Отправьте /start боту и откройте предсказатель заново.`
+      );
     }
     state.token = data.access_token;
   }
