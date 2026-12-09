@@ -39,7 +39,9 @@ class Settings(BaseSettings):
     predictor_sub_rtp_bonus: float = 0.02
     # Predictor: отдельный воркер математических вероятностей. Доступ к его
     # маршрутам через API выдаётся только активной подпиской user_subscriptions.
-    predictor_url: str = "http://127.0.0.1:8096"
+    # Математический воркер по умолчанию живёт в Cloudflare Worker; локальный
+    # Python-сервис подключается через PREDICTOR_URL=http://127.0.0.1:8096.
+    predictor_url: str = "https://windrop-predictor-math.sakinartem28.workers.dev"
     # Токен отдельного бота предсказателя: его initData принимается в /auth/telegram.
     # Пусто = отдельного бота нет, работает только основной/личный бот.
     predictor_bot_token: str = ""
