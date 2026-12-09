@@ -11,6 +11,7 @@ COMMANDS = [
     {"command": "menu", "description": "Ver o menu"},
     {"command": "deposit", "description": "Adicionar Coins"},
     {"command": "balance", "description": "Consultar Coins e bônus"},
+    {"command": "predictor", "description": "Abrir o previsor de probabilidades"},
     {"command": "withdraw", "description": "Trocar Coins por gift cards"},
     {"command": "mycards", "description": "Ver meus gift cards"},
     {"command": "support", "description": "Falar com o suporte"},
@@ -47,6 +48,20 @@ def main_bot_link(payload: str = "managed") -> str | None:
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
         return None
     return f"https://t.me/{username}?start={payload}"
+
+
+def predictor_webapp_url(bot: dict) -> str:
+    """Страница предсказателя живёт отдельно от Mini App: <origin>/predictor."""
+    parsed = urlsplit(_https_url(getattr(settings, "webapp_url", "")))
+    query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "auth_bot_id"]
+    if bot["kind"] == "managed":
+        query.append(("auth_bot_id", str(bot["bot_id"])))
+    return urlunsplit((parsed.scheme, parsed.netloc, "/predictor", urlencode(query), ""))
+
+
+def predictor_keyboard(bot: dict) -> dict:
+    button = {"text": "Abrir o previsor", "web_app": {"url": predictor_webapp_url(bot)}}
+    return {"inline_keyboard": [[button]]}
 
 
 def webapp_keyboard(bot: dict, fragment: str = "") -> dict:

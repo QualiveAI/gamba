@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     predictor_low_bet_threshold: int = 10
     predictor_high_bet_threshold: int = 100
     predictor_sub_rtp_bonus: float = 0.02
+    # Predictor: отдельный воркер математических вероятностей. Доступ к его
+    # маршрутам через API выдаётся только активной подпиской user_subscriptions.
+    predictor_url: str = "http://127.0.0.1:8096"
+    # Токен отдельного бота предсказателя: его initData принимается в /auth/telegram.
+    # Пусто = отдельного бота нет, работает только основной/личный бот.
+    predictor_bot_token: str = ""
+    predictor_sub_price_units: int = Field(default=500, ge=0)
+    predictor_sub_days: int = Field(default=30, ge=1, le=365)
     bot_pool_csv: str = ""
     # Событийный worker: сигнал через Redis вместо опроса БД каждую секунду.
     # Нужен для Neon free, где compute-часы считаются по времени активности.

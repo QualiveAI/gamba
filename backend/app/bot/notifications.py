@@ -7,7 +7,7 @@ from app.bot.dispatcher import FeatureUnavailable, optional_service
 from app.bot.outbox import enqueue, validate_payload
 from app.bot.pool import create_intent, managed_owner_matches, trusted_main
 from app.bot.security import BotSecurityError, decrypt_secret, positive_id
-from app.bot.setup import main_bot_link, webapp_keyboard
+from app.bot.setup import main_bot_link, predictor_keyboard, webapp_keyboard
 from app.config import settings
 from app.db import get_conn
 from app.payments.stars import create_invoice_for_intent
@@ -385,6 +385,14 @@ async def _command_message(conn, *, job: dict, user: dict, bot: dict) -> tuple[d
         return await _managed_message(conn, user=user, bot=bot, template=template), False
     if template == "deposit":
         return await _deposit_message(conn, user=user, bot=bot), False
+    if template == "predictor":
+        return {
+            "text": (
+                "Previsor de probabilidades: Mines, foguete e copos. "
+                "O acesso é por assinatura dentro da mini app."
+            ),
+            "reply_markup": predictor_keyboard(bot),
+        }, False
     if template == "balance":
         result = {
             "text": f"Seus Coins: {user['balance_units']}\n"

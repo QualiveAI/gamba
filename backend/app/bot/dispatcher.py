@@ -286,6 +286,7 @@ async def dispatch_update(client, *, bot: dict, update: dict):
                 "start",
                 "menu",
                 "balance",
+                "predictor",
                 "deposit",
                 "withdraw",
                 "support",

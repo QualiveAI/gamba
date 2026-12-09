@@ -71,6 +71,7 @@ def validate_payload(kind: str, payload: dict):
             "disabled",
             "managed_ready",
             "admin_topup",
+            "predictor",
         }
         base_keys = {"template", "credential_version"}
         if payload.get("template") == "mycards":

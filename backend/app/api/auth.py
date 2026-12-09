@@ -7,7 +7,7 @@ from app.auth.jwt import issue_token
 from app.auth.roblox_oauth import build_auth_url, exchange_code, generate_pkce, get_user_info
 from app.auth.telegram import AuthError, validate_init_data
 from app.bot.pool import get_bot, managed_owner_matches
-from app.bot.security import BotSecurityError, decrypt_secret, main_bot_id
+from app.bot.security import BotSecurityError, decrypt_secret, main_bot_id, token_bot_id
 from app.bot.users import ensure_guest_user, ensure_telegram_user
 from app.config import settings
 from app.db import get_conn
@@ -41,7 +41,21 @@ async def auth_telegram(body: TelegramAuthRequest):
         return {"access_token": issue_token(user["id"], scope="guest"), "token_type": "bearer"}
     try:
         primary_id = main_bot_id()
-        if body.auth_bot_id is None or body.auth_bot_id == primary_id:
+        predictor_token = str(getattr(settings, "predictor_bot_token", "") or "").strip()
+        predictor_id = token_bot_id(predictor_token) if predictor_token else None
+        if (
+            predictor_id is not None
+            and predictor_id != primary_id
+            and body.auth_bot_id == predictor_id
+        ):
+            # Отдельный бот предсказателя: своя подпись initData, тот же аккаунт Windrop.
+            tg_user = validate_init_data(body.init_data, predictor_token)
+            async with get_conn() as conn, conn.transaction():
+                user = await ensure_telegram_user(
+                    conn, telegram_id=tg_user.id, username=tg_user.username
+                )
+            token = issue_token(user["id"], scope="primary", auth_bot_id=predictor_id)
+        elif body.auth_bot_id is None or body.auth_bot_id == primary_id:
             tg_user = validate_init_data(body.init_data, settings.bot_token)
             async with get_conn() as conn, conn.transaction():
                 user = await ensure_telegram_user(

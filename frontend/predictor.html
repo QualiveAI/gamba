@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Windrop — предсказатель</title>
+  <style>
+    :root { color-scheme: dark; --bg:#11131a; --card:#191c26; --line:#2a2e3c; --text:#e8ebf2; --mute:#8d94a6; --acc:#6c8cff; --ok:#5fd08b; --gold:#f5c451; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+    header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
+    h1 { margin:0; font-size:18px; font-weight:600; }
+    main { padding:16px; max-width:760px; margin:0 auto; }
+    section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+    h2 { margin:0 0 10px; font-size:15px; font-weight:600; }
+    .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+    label { color:var(--mute); font-size:12px; display:flex; flex-direction:column; gap:4px; }
+    input, select, button { background:#12141c; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+    input[type=number] { width:110px; }
+    button { cursor:pointer; border-color:var(--acc); }
+    button:disabled { opacity:.5; cursor:default; }
+    .pill { display:inline-block; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; color:var(--mute); }
+    .pill.on { color:var(--ok); border-color:var(--ok); }
+    .out { margin-top:10px; color:var(--text); font-variant-numeric:tabular-nums; }
+    .out b { color:var(--gold); }
+    .mute { color:var(--mute); font-size:12px; }
+    .error { color:#ff7b7b; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Предсказатель</h1>
+    <span class="pill" id="whoami">проверка доступа…</span>
+  </header>
+  <main>
+    <p class="error" id="error" role="alert" hidden></p>
+
+    <section id="sub-section" hidden>
+      <h2>Подписка</h2>
+      <div class="row">
+        <span class="pill" id="sub-state">—</span>
+        <span class="mute" id="sub-until"></span>
+      </div>
+      <p class="mute" id="sub-price"></p>
+      <button id="buy" type="button">Оформить / продлить</button>
+    </section>
+
+    <section id="calc-section" hidden>
+      <h2>Вероятности по играм</h2>
+      <p class="mute">Честный RNG не предсказать: здесь точное распределение и ожидание по правилам игр.</p>
+      <div class="grid">
+        <div>
+          <h2>Mines</h2>
+          <div class="row">
+            <label>клеток<input type="number" id="m-grid" value="25" min="2" max="100" /></label>
+            <label>мин<input type="number" id="m-mines" value="3" min="1" max="99" /></label>
+            <label>открыто<input type="number" id="m-seen" value="0" min="0" /></label>
+          </div>
+          <button type="button" data-calc="mines">Рассчитать</button>
+          <div class="out" id="m-out"></div>
+        </div>
+        <div>
+          <h2>Ракетка</h2>
+          <div class="row">
+            <label>множитель<input type="number" id="c-mult" value="2" min="1" max="1000" step="0.01" /></label>
+          </div>
+          <button type="button" data-calc="crash">Рассчитать</button>
+          <div class="out" id="c-out"></div>
+        </div>
+        <div>
+          <h2>Напёрстки</h2>
+          <div class="row">
+            <label>стаканчиков
+              <select id="s-cups"><option>3</option><option>4</option><option>5</option></select>
+            </label>
+          </div>
+          <button type="button" data-calc="shell">Рассчитать</button>
+          <div class="out" id="s-out"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="js/api-config.js?v=5"></script>
+  <script src="js/predictor.js"></script>
+</body>
+</html>
